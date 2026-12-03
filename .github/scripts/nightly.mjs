@@ -6,14 +6,21 @@ const SB = process.env.SB_URL, SK = process.env.SB_SERVICE_KEY, TG = process.env
 if (!SB || !SK || !TG) { console.error("missing secrets"); process.exit(1); }
 const APP = process.env.APP_URL || "https://dafterapp.online/";
 
-// الجدولة تبدي قبل الوقت (GitHub يتأخر أحياناً) وتنتظر لحد 10:00 بالليل بتوقيت بغداد
+const baghdadNow = () => new Date(Date.now() + 3 * 3600e3);
+const baghdadToday = () => baghdadNow().toISOString().slice(0, 10);
+const baghdadYesterday = () => new Date(Date.now() + 3 * 3600e3 - 86400e3).toISOString().slice(0, 10);
+// جدولة GitHub تتأخر أحياناً ساعات. حتى ما ينرسل يوم ناقص:
+// - إذا اشتغلت قرب الساعة 10 بالليل: تنتظر لحد 10:00 بالضبط وتدز تقرير اليوم
+// - إذا اشتغلت بأي وقت ثاني (متأخرة): تدز تقرير البارحة الكامل، إذا ما انرسل قبل
+let autoDay = null;
 if (process.env.WAIT_22 === "1") {
   const now = new Date(), target = new Date(now); target.setUTCHours(19, 0, 0, 0);
   const ms = target - now;
-  if (ms > 0 && ms < 50 * 60e3) { console.log(`waiting ${Math.round(ms / 1000)}s until 22:00 Baghdad`); await new Promise((r) => setTimeout(r, ms)); }
+  if (ms > 0 && ms < 50 * 60e3) { console.log(`waiting ${Math.round(ms / 1000)}s until 22:00 Baghdad`); await new Promise((r) => setTimeout(r, ms)); autoDay = baghdadToday(); }
+  else if (baghdadNow().getUTCHours() >= 22) autoDay = baghdadToday();
+  else { autoDay = baghdadYesterday(); console.log(`late scheduled run → sending yesterday (${autoDay}) if not sent`); }
 }
-const baghdadToday = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
-const DAY = process.env.DAY || baghdadToday();
+const DAY = process.env.DAY || autoDay || baghdadToday();
 const FORCE = process.env.FORCE === "1";
 const prevMonth = (d) => { const [y, m] = d.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; };
 const MONTHLY = DAY.endsWith("-01") || process.env.MONTHLY === "1";
